@@ -55,6 +55,10 @@ let state = null;    // آخر صورة وصلت من البرنامج
 let stateAt = 0;     // الوقت المحلي اللي وصلت فيه (بنعد منه محليًا)
 let seenAt = 0;      // updatedAt بتاع آخر صورة
 let unsubState = null;
+/* تشخيص ظاهر: آخر خطأ حقيقي من Firestore، ووقت ما بدأنا نستنى أول snapshot */
+let lastErrText = '';
+let stateWatchAt = 0;
+let gotLive = false;
 const pending = new Map(); // أوامر مستنية رد البرنامج
 let sheet = null;
 let toastTimer = 0;
@@ -273,7 +277,16 @@ if (hadUser() && applyCache(cacheLoad())) {
 hideBoot();
 
 /* كل ثانية: عدادات + عمر آخر تحديث (من غير ما نعيد رسم كل حاجة) */
+/* لو عدّى 20 ثانية من غير أي snapshot ولا خطأ: نقول الحقيقة بدل شاشة ساكتة */
+function watchdog() {
+  if (!stateWatchAt || gotLive) return;
+  if (Date.now() - stateWatchAt < 20000) return;
+  const extra = lastErrText ? (' — ' + lastErrText) : ' — مفيش أي خطأ ظاهر، الاتصال ساكت';
+  showOfflineBar('مفيش رد من Firestore من 20 ثانية' + extra + ' — دوس «إعادة المحاولة»');
+}
+
 function tick() {
+  watchdog();
   if (!state) return;
   const age = ageSec();
   const ageEl = $('age');
@@ -535,6 +548,18 @@ $('outBtn').addEventListener('click', async () => {
   }
 });
 
+if ($('retryBtn')) {
+  $('retryBtn').addEventListener('click', () => {
+    if (document.documentElement.dataset.zpAuth === 'user' && bridge) {
+      restartWatch();
+      toast('بجرب أوصل تاني…', '');
+    } else {
+      hideOfflineBar();
+      showLogin('');
+    }
+  });
+}
+
 if ($('reloginBtn')) {
   $('reloginBtn').addEventListener('click', () => { hideOfflineBar(); showLogin(''); });
 }
@@ -560,9 +585,27 @@ function sessionLostMsg() {
   return had ? 'الجلسة مش راجعة من المتصفح — سجل دخول تاني.' : '';
 }
 
+function errText(err) {
+  if (!err) return 'خطأ غير معروف';
+  const code = err.code ? String(err.code) : '';
+  const msg = err.message ? String(err.message) : '';
+  if (code && msg) return code + ': ' + msg;
+  return code || msg || String(err);
+}
+
 function startWatch() {
   if (unsubState) return;
+  stateWatchAt = Date.now();
+  lastErrText = '';
+  gotLive = false;
   unsubState = bridge.watchState(onState, onStateErr);
+}
+
+/* إعادة الاشتراك من غير ما نمسح اللي معروض */
+function restartWatch() {
+  if (unsubState) { unsubState(); unsubState = null; }
+  hideOfflineBar();
+  startWatch();
 }
 
 function stopWatch() {
@@ -583,6 +626,7 @@ function onState(s) {
   if (u && u !== seenAt) { seenAt = u; stateAt = Date.now(); }
   else if (!stateAt) stateAt = Date.now();
   state = s;
+  gotLive = true;
   cacheSave(s);
   hideOfflineBar();
   resolvePending();
@@ -592,10 +636,16 @@ function onState(s) {
 
 function onStateErr(err) {
   const code = err && err.code ? String(err.code) : '';
+  lastErrText = errText(err);
   if (code.indexOf('permission-denied') >= 0) {
+    showOfflineBar('مش مسموح بقراءة الحالة — راجع قواعد Firestore (' + lastErrText + ')');
     toast('مش مسموح بقراءة الحالة — راجع قواعد Firestore.', 'bad');
   } else if (code.indexOf('unavailable') >= 0) {
+    showOfflineBar('مش قادر أوصل لـFirestore — بجرب تاني لوحدي (' + lastErrText + ')');
     toast('الشبكة وحشة — بجرب تاني لوحدي.', 'warn');
+  } else {
+    showOfflineBar('خطأ في قراءة البيانات (' + lastErrText + ')');
+    toast('خطأ في قراءة البيانات: ' + lastErrText, 'bad');
   }
 }
 
