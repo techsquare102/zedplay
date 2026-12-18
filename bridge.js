@@ -98,7 +98,10 @@ export function createBridge() {
         const m = await ensureMods(true);
         try {
           db = m.fs.initializeFirestore(app, {
-            localCache: m.fs.persistentLocalCache({ tabManager: m.fs.persistentMultipleTabManager() })
+            localCache: m.fs.persistentLocalCache({ tabManager: m.fs.persistentMultipleTabManager() }),
+            /* الشبكات اللي بتمنع WebChannel (streaming) على الموبايل بتخلي الـlistener
+               يفضل ساكت من غير أي خطأ — الإعداد ده بيخلي القراءة بـlong-polling عادي. */
+            experimentalForceLongPolling: true
           });
         } catch (e) {
           db = m.fs.getFirestore(app);
