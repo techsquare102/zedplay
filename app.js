@@ -22,8 +22,15 @@ function bootFail(err) {
   if (btn) btn.hidden = false;
 }
 function hideBoot() {
+  document.documentElement.classList.remove('zp-resuming');
   const b = document.getElementById('boot');
   if (b) b.hidden = true;
+}
+function setConnNote(msg) {
+  const el = document.getElementById('loginNote');
+  if (!el) return;
+  el.textContent = msg || '';
+  el.hidden = !msg;
 }
 
 /* الـservice worker بيتسجل الأول خالص: مش مستني Firebase ولا حدث load،
@@ -257,12 +264,13 @@ function hideOfflineBar() {
 let restoredFromCache = false;
 if (hadUser() && applyCache(cacheLoad())) {
   render();
-  hideBoot();
   $('login').hidden = true;
   $('app').hidden = false;
   restoredFromCache = true;
   showOfflineBar('مش متصل — بحاول أوصل تاني');
 }
+/* في كل الحالات: مفيش شاشة تحميل مفتوحة — يا لوحة من الكاش يا شاشة الدخول */
+hideBoot();
 
 /* كل ثانية: عدادات + عمر آخر تحديث (من غير ما نعيد رسم كل حاجة) */
 function tick() {
@@ -500,6 +508,7 @@ $('loginForm').addEventListener('submit', async (e) => {
   const email = $('email').value.trim();
   const pass = $('pass').value;
   if (!email || !pass) { $('loginErr').textContent = 'اكتب الإيميل والباسورد.'; return; }
+  if (!bridge) { $('loginErr').textContent = 'لسه بجهّز الاتصال — استنى لحظة وجرّب تاني.'; return; }
   const btn = $('loginBtn');
   btn.disabled = true;
   btn.textContent = 'بيدخل…';
@@ -621,37 +630,31 @@ function onUser(user) {
   showLogin(sessionLostMsg());
 }
 
-function authStuck() {
-  const off = (navigator.onLine === false);
-  showLogin(off
-    ? 'مفيش نت على الموبايل — الصفحة محتاجة نت أول مرة تجيب فيها الجلسة.'
-    : 'مفيش رد من Firebase — جرّب تحديث الصفحة أو اتأكد من النت.');
-}
-
 document.documentElement.dataset.zpAuth = 'pending';
 
-/* هنا بس بنحمّل Firebase: الواجهة كانت اترسمت خلاص من الكاش لو فيه */
-try {
-  const mod = await import('./bridge.js');
-  bridge = mod.createBridge();
-  if ($('boot') && !$('boot').hidden) bootStep('بسترجع الجلسة…');
-} catch (err) {
-  if (restoredFromCache) showOfflineBar('مش قادر أحمّل Firebase — اللي معروض داتا قديمة.');
-  else bootFail(err);
-}
-
-if (bridge) {
+/* الاتصال كله بيبدأ بعد ما الواجهة ظهرت خلاص — مفيش حاجة قبل كده بتستنى الشبكة */
+async function connect() {
+  if (restoredFromCache) showOfflineBar('مش متصل — بحاول أوصل تاني');
+  else setConnNote('بجهّز الاتصال…');
   try {
-    bridge.onAuth(onUser);
-    /* مهلة قصوى للحالة الأولى بس (مفيش علامة محلية): لو مفيش رد خالص بنقول السبب */
-    setTimeout(function () {
-      if (document.documentElement.dataset.zpAuth === 'pending' && !hadUser()) authStuck();
-    }, 20000);
+    const mod = await import('./bridge.js');
+    bridge = mod.createBridge();
+  } catch (err) {
+    bridge = null;
+    if (restoredFromCache) showOfflineBar('مش قادر أحمّل Firebase — اللي معروض داتا قديمة.');
+    else setConnNote('مش قادر أحمّل ملفات الاتصال — دوس «تحديث» فوق.');
+    return;
+  }
+  try {
+    await bridge.onAuth(onUser);
+    setConnNote('');
   } catch (e) {
     if (restoredFromCache) showOfflineBar('مش قادر أوصل لـFirebase — اللي معروض داتا قديمة.');
-    else showLogin('مش قادر أوصل لـFirebase: ' + (e && e.message ? e.message : e));
+    else setConnNote('مش قادر أوصل لـFirebase — جرّب تحديث الصفحة.');
   }
 }
+
+connect();
 
 setInterval(tick, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });

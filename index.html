@@ -19,6 +19,18 @@
 <link rel="modulepreload" href="./vendor/firebase-auth.js">
 </head>
 <body>
+<script>
+/* القرار الأول بياخده HTML نفسه قبل ما أي حاجة ترسم — من غير أي انتظار للشبكة:
+   لو فيه علامة إنه دخل قبل كده وكاش، بنغطي الصفحة بشاشة تحميل لحد ما اللوحة ترسم.
+   غير كده شاشة الدخول ظاهرة على طول. */
+(function () {
+  try {
+    if (localStorage.getItem('zp_had_user') === '1' && localStorage.getItem('zp_state_cache')) {
+      document.documentElement.classList.add('zp-resuming');
+    }
+  } catch (e) { }
+})();
+</script>
 
 <!-- ===================== شاشة التحميل ===================== -->
 <section id="boot" class="boot">
@@ -33,7 +45,7 @@
 </section>
 
 <!-- ===================== الدخول ===================== -->
-<section id="login" class="login" hidden>
+<section id="login" class="login">
   <div class="brand">
     <div class="logo">Z</div>
     <h1>ZedPlay</h1>
@@ -46,6 +58,7 @@
     <input id="pass" class="inp" type="password" name="password" dir="ltr" autocomplete="current-password" placeholder="••••••••">
     <button id="loginBtn" class="btn primary" type="submit">دخول</button>
     <div id="loginErr" class="err"></div>
+    <div id="loginNote" class="muted small" hidden></div>
   </form>
   <p class="hint muted small">دخول صاحب المحل — بإيميل وباسورد حسابك في Firebase.</p>
 </section>
@@ -98,18 +111,28 @@
 
 <script type="module" src="./app.js"></script>
 <script>
-/* لو ملفات الصفحة نفسها مش بتحمل (نت واقف أول مرة) بنقول السبب الحقيقي بدل شاشة سودا */
-setTimeout(function () {
-  var boot = document.getElementById('boot');
-  if (!boot || boot.hidden) return;
-  var m = document.getElementById('bootMsg');
-  var off = (navigator.onLine === false);
-  if (m) m.textContent = off
-    ? 'مفيش نت على الموبايل — الصفحة محتاجة نت أول مرة عشان تحمّل ملفاتها.'
-    : 'ملفات الصفحة لسه بتحمل — النت بطيء. استنى شوية، أو دوس تحديث.';
-  var b = document.getElementById('bootRetry');
-  if (b) b.hidden = false;
-}, 15000);
+/* لو لسه على شاشة التحميل: بعد 6 ثواني بنقول السبب، وبعد 10 ثواني بنفتح شاشة الدخول
+   كحل أخير بدل شاشة تحميل مفتوحة. */
+(function () {
+  var root = document.documentElement;
+  function resuming() { return root.classList.contains('zp-resuming'); }
+  setTimeout(function () {
+    if (!resuming()) return;
+    var m = document.getElementById('bootMsg');
+    if (m) m.textContent = (navigator.onLine === false)
+      ? 'مفيش نت على الموبايل — بفتح من آخر داتا محفوظة.'
+      : 'النت بطيء — بحاول أفتح من آخر داتا محفوظة.';
+    var b = document.getElementById('bootRetry');
+    if (b) b.hidden = false;
+  }, 5000);
+  setTimeout(function () {
+    var app = document.getElementById('app');
+    if (!resuming() || (app && !app.hidden)) return;
+    root.classList.remove('zp-resuming');
+    var err = document.getElementById('loginErr');
+    if (err) err.textContent = 'الصفحة اتأخرت في الفتح — سجل دخول تاني أو دوس تحديث.';
+  }, 8000);
+})();
 </script>
 
 </body>

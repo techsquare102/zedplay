@@ -1,7 +1,7 @@
-/* سيرفس وركر بسيط: بيخلي الصفحة تفتح حتى لو النت قطع.
-   لو غيّرت أي ملف من ملفات الصفحة، غيّر رقم النسخة تحت (v7 → v8) عشان الكاش يتجدد.
-   كل ملفات الصفحة محلية (بما فيهم Firebase في ./vendor) — مفيش أي طلب خارجي. */
-const CACHE = 'zedplay-v7';
+/* سيرفس وركر: الصفحة بتفتح من الكاش فورًا، وكل الملفات بتتخزن مع بعض أو ولا حاجة.
+   لو تحميل أي ملف فشل، الـSW الجديد مايتفعّلش والقديم يفضل شغال — مفيش كاش ناقص.
+   لو غيّرت أي ملف من ملفات الصفحة، غيّر رقم النسخة تحت (v8 → v9). */
+const CACHE = 'zedplay-v8';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './bridge.js',
   './vendor/firebase-app.js', './vendor/firebase-auth.js', './vendor/firebase-firestore.js',
@@ -9,9 +9,16 @@ const SHELL = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())
-  );
+  e.waitUntil((async () => {
+    /* بنجيب الملفات كلها الأول بـcache:'reload' (من الشبكة مش من كاش المتصفح)،
+       وبنكتبها في الكاش بس لو كلها نجحت — يعني التخزين ذرّي */
+    const reqs = SHELL.map((u) => new Request(u, { cache: 'reload' }));
+    const resps = await Promise.all(reqs.map((r) => fetch(r)));
+    if (resps.some((r) => !r || !r.ok)) throw new Error('ZedPlay shell: مش كل الملفات نزلت');
+    const c = await caches.open(CACHE);
+    await Promise.all(SHELL.map((u, i) => c.put(u, resps[i])));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (e) => {
@@ -29,7 +36,7 @@ self.addEventListener('fetch', (e) => {
 
   /* ملفات الصفحة: من الكاش فورًا وبنجدد في الخلفية */
   if (url.origin === location.origin) {
-    e.respondWith(caches.open(CACHE).then((c) => c.match(req).then((hit) => {
+    e.respondWith(caches.open(CACHE).then((c) => c.match(req, { ignoreSearch: true }).then((hit) => {
       const net = fetch(req).then((res) => {
         if (res && res.ok) c.put(req, res.clone());
         return res;

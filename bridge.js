@@ -1,12 +1,19 @@
 /* كل التعامل مع Firebase هنا. app.js مش عارف حاجة عنه.
-   نسخة الـSDK محلية في ./vendor/ — مفيش أي طلب لـgstatic، فالصفحة بتفتح أسرع وبتشتغل أوفلاين.
-   لو حبيت تغيّر نسخة Firebase، غيّر الملفات التلاتة اللي في vendor. */
+   نسخة الـSDK محلية في ./vendor/. لو أي ملف محلي مش موجود أو فشل تحميله،
+   بنقع على CDN بتاع جوجل فورًا — كل الموديولات من مصدر واحد عشان مايتلخبطوش.
+   الموديولات كلها بتتحمّل وقت الحاجة (dynamic import)، مش قبل أول شاشة. */
 
-import { initializeApp } from './vendor/firebase-app.js';
-import {
-  getAuth, setPersistence, browserLocalPersistence,
-  onAuthStateChanged, signInWithEmailAndPassword, signOut as fbSignOut
-} from './vendor/firebase-auth.js';
+const VERSION = '12.11.0';
+const LOCAL = {
+  app: './vendor/firebase-app.js',
+  auth: './vendor/firebase-auth.js',
+  fs: './vendor/firebase-firestore.js'
+};
+const CDN = {
+  app: 'https://www.gstatic.com/firebasejs/' + VERSION + '/firebase-app.js',
+  auth: 'https://www.gstatic.com/firebasejs/' + VERSION + '/firebase-auth.js',
+  fs: 'https://www.gstatic.com/firebasejs/' + VERSION + '/firebase-firestore.js'
+};
 
 const config = {
   apiKey: 'AIzaSyCvtNZAUPt0afINMTSYnAnTjmcEmX4rC8k',
@@ -20,12 +27,45 @@ const config = {
 const STATE_PATH = 'shops/main/state/current';
 const COMMANDS = 'shops/main/commands';
 
-export function createBridge() {
-  const app = initializeApp(config);
-  const auth = getAuth(app);
+/* تحميل الموديولات: المحلي الأول، ولو فشل أي واحد نروح للـCDN بالكامل */
+let mods = null;
+let modsPromise = null;
+let source = 'local';
 
-  /* الجلسة تفضل محفوظة على الموبايل: الصفحة تفتح على الشاشة الرئيسية على طول.
-     بنسجّل نتيجة الحفظ بدل ما ناكل الخطأ في صمت — لو المتصفح مش بيحفظ، الواجهة بتقول السبب. */
+async function loadSet(where, needFs) {
+  const app = await import(where.app);
+  const auth = await import(where.auth);
+  const fs = needFs ? await import(where.fs) : null;
+  return { app, auth, fs };
+}
+
+function ensureMods(needFs) {
+  if (mods && (!needFs || mods.fs)) return Promise.resolve(mods);
+  if (!modsPromise) {
+    modsPromise = (async () => {
+      let set;
+      try {
+        set = await loadSet(LOCAL, needFs);
+        source = 'local';
+      } catch (e) {
+        if (window.console) console.warn('ZedPlay: ملفات Firebase المحلية مش متاحة، بجرب الـCDN', e);
+        set = await loadSet(CDN, needFs);
+        source = 'cdn';
+      }
+      mods = set;
+      return set;
+    })().catch((e) => { modsPromise = null; throw e; });
+  }
+  return modsPromise;
+}
+
+export function createBridge() {
+  let app = null;
+  let auth = null;
+  let db = null;
+  let dbPromise = null;
+
+  /* حالة الحفظ — بتظهر في الواجهة بدل ما ناكل الخطأ في صمت */
   const storage = { local: true, ok: true, err: null };
   try {
     localStorage.setItem('zp_probe', '1');
@@ -34,83 +74,96 @@ export function createBridge() {
     storage.local = false;
     storage.err = (e && e.message) || String(e);
   }
-  const ready = setPersistence(auth, browserLocalPersistence).then(function () {
-    storage.ok = true;
-  }).catch(function (e) {
-    storage.ok = false;
-    storage.err = (e && e.message) || String(e);
-    if (window.console) console.warn('ZedPlay: مش قادر يحفظ الجلسة', e);
-  });
 
-  /* Firestore مش بيتحمّل ولا بيتظبط غير لما نحتاجه — يعني بعد ما الجلسة ترجع.
-     كده أول شاشة (الدخول أو اللوحة) مش مستنية تنزيل 450 كيلو زيادة. */
-  let fsm = null;       // موديول firestore
-  let db = null;
-  let dbPromise = null;
+  async function ensureAuth() {
+    if (auth) return auth;
+    const m = await ensureMods(false);
+    app = m.app.initializeApp(config);
+    auth = m.auth.getAuth(app);
+    await m.auth.setPersistence(auth, m.auth.browserLocalPersistence).then(function () {
+      storage.ok = true;
+    }).catch(function (e) {
+      storage.ok = false;
+      storage.err = (e && e.message) || String(e);
+      if (window.console) console.warn('ZedPlay: مش قادر يحفظ الجلسة', e);
+    });
+    return auth;
+  }
 
-  function ensureDb() {
-    if (db) return Promise.resolve(db);
+  /* Firestore بيتحمّل ويتظبط وقت الحاجة بس (بعد الجلسة) */
+  async function ensureDb() {
+    if (db) return db;
     if (!dbPromise) {
-      dbPromise = import('./vendor/firebase-firestore.js').then((m) => {
-        fsm = m;
+      dbPromise = (async () => {
+        const m = await ensureMods(true);
         try {
-          /* كاش محلي عشان الصفحة تفضل شغالة وتعرض آخر داتا لو النت قطع */
-          db = m.initializeFirestore(app, {
-            localCache: m.persistentLocalCache({ tabManager: m.persistentMultipleTabManager() })
+          db = m.fs.initializeFirestore(app, {
+            localCache: m.fs.persistentLocalCache({ tabManager: m.fs.persistentMultipleTabManager() })
           });
         } catch (e) {
-          db = m.getFirestore(app);
+          db = m.fs.getFirestore(app);
         }
         return db;
-      }).catch((e) => {
-        dbPromise = null;
-        throw e;
-      });
+      })().catch((e) => { dbPromise = null; throw e; });
     }
     return dbPromise;
   }
 
   return {
     storageInfo: () => storage,
+    source: () => source,
 
-    onAuth: (cb) => onAuthStateChanged(auth, cb),
+    /* بيتنادى بعد ما الواجهة تكون ظاهرة خلاص */
+    onAuth: async (cb) => {
+      const a = await ensureAuth();
+      const m = await ensureMods(false);
+      return m.auth.onAuthStateChanged(a, cb);
+    },
 
-    signIn: async (email, pass) => { await ready; return signInWithEmailAndPassword(auth, email, pass); },
+    signIn: async (email, pass) => {
+      const a = await ensureAuth();
+      const m = await ensureMods(false);
+      return m.auth.signInWithEmailAndPassword(a, email, pass);
+    },
 
-    signOut: () => fbSignOut(auth),
+    signOut: async () => {
+      const a = await ensureAuth();
+      const m = await ensureMods(false);
+      return m.auth.signOut(a);
+    },
 
-    /* الحالة: قراءة بس. أول ما تتنادى بنجهّز Firestore (بعد الجلسة) وبعدها نسمع */
     watchState: (cb, onErr) => {
       let unsub = null;
       let dead = false;
-      ensureDb().then((database) => {
+      ensureDb().then(async (database) => {
         if (dead) return;
-        unsub = fsm.onSnapshot(fsm.doc(database, STATE_PATH), (snap) => {
+        const m = await ensureMods(true);
+        unsub = m.fs.onSnapshot(m.fs.doc(database, STATE_PATH), (snap) => {
           cb(snap.exists() ? snap.data() : null);
         }, onErr);
       }).catch((e) => { if (!dead && onErr) onErr(e); });
       return () => { dead = true; if (unsub) unsub(); };
     },
 
-    /* الأمر اللي بعتناه: نتابع حالته لحد done / expired */
     watchCommand: (id, cb, onErr) => {
       let unsub = null;
       let dead = false;
-      ensureDb().then((database) => {
+      ensureDb().then(async (database) => {
         if (dead) return;
-        unsub = fsm.onSnapshot(fsm.doc(database, COMMANDS + '/' + id), (snap) => {
+        const m = await ensureMods(true);
+        unsub = m.fs.onSnapshot(m.fs.doc(database, COMMANDS + '/' + id), (snap) => {
           if (snap.exists()) cb(snap.data());
         }, onErr);
       }).catch((e) => { if (!dead && onErr) onErr(e); });
       return () => { dead = true; if (unsub) unsub(); };
     },
 
-    /* كتابة أمر جديد — البرنامج هو اللي بيقراه وينفذه */
     sendCommand: async (cmd) => {
       const database = await ensureDb();
-      const ref = await fsm.addDoc(fsm.collection(database, COMMANDS), Object.assign({}, cmd, {
+      const m = await ensureMods(true);
+      const ref = await m.fs.addDoc(m.fs.collection(database, COMMANDS), Object.assign({}, cmd, {
         status: 'new',
-        createdAt: fsm.serverTimestamp()
+        createdAt: m.fs.serverTimestamp()
       }));
       return ref.id;
     }

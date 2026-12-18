@@ -416,6 +416,10 @@ body.nodata .box.exp b { color: rgba(134, 149, 171, .55); text-shadow: none; }
 
 
 /* ============ شاشة التحميل ============ */
+#boot { display: none; }
+html.zp-resuming #boot { display: flex; }
+html.zp-resuming #login { display: none; }
+
 .boot {
   position: fixed;
   inset: 0;
