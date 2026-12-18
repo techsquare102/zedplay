@@ -16,6 +16,18 @@
 </head>
 <body>
 
+<!-- ===================== شاشة التحميل ===================== -->
+<section id="boot" class="boot">
+  <div class="brand">
+    <div class="logo">Z</div>
+    <h1>ZedPlay</h1>
+    <div class="boot-bar"><i></i></div>
+    <p id="bootMsg" class="muted small">بفتح الصفحة…</p>
+    <p id="bootErr" class="err" hidden></p>
+    <button id="bootRetry" class="btn" hidden onclick="location.reload()">تحديث</button>
+  </div>
+</section>
+
 <!-- ===================== الدخول ===================== -->
 <section id="login" class="login" hidden>
   <div class="brand">
@@ -77,14 +89,18 @@
 
 <script type="module" src="./app.js"></script>
 <script>
-/* لو الملفات مش قادرة تحمل (نت واقف أول مرة) نظهر رسالة بدل شاشة فاضية */
+/* لو ملفات الصفحة نفسها مش بتحمل (نت واقف أول مرة) بنقول السبب الحقيقي بدل شاشة سودا */
 setTimeout(function () {
-  var l = document.getElementById('login'), a = document.getElementById('app');
-  if (l.hidden && a.hidden) {
-    l.hidden = false;
-    document.getElementById('loginErr').textContent = 'الصفحة مش قادرة تحمل — اتأكد من النت وجرب تحديث.';
-  }
-}, 8000);
+  var boot = document.getElementById('boot');
+  if (!boot || boot.hidden) return;
+  var m = document.getElementById('bootMsg');
+  var off = (navigator.onLine === false);
+  if (m) m.textContent = off
+    ? 'مفيش نت على الموبايل — الصفحة محتاجة نت أول مرة عشان تحمّل ملفاتها.'
+    : 'ملفات الصفحة لسه بتحمل — النت بطيء. استنى شوية، أو دوس تحديث.';
+  var b = document.getElementById('bootRetry');
+  if (b) b.hidden = false;
+}, 15000);
 </script>
 
 </body>

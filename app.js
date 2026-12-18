@@ -2,9 +2,40 @@
    بتقرا الحالة من shops/main/state/current، وبتكتب أوامر في shops/main/commands.
    كل حاجة ليها علاقة بـFirebase موجودة في bridge.js — الملف ده واجهة بس. */
 
-import { createBridge } from './bridge.js';
+/* ---------------- شاشة التحميل ---------------- */
+function bootStep(msg) {
+  const el = document.getElementById('bootMsg');
+  if (el && msg) el.textContent = msg;
+}
+function bootFail(err) {
+  const real = (err && (err.message || err.reason)) || String(err || 'خطأ غير معروف');
+  const off = (navigator.onLine === false);
+  const files = /dynamically imported module|Failed to fetch|module script failed|Importing a module/i.test(real);
+  bootStep(files ? 'ملفات Firebase مش بتحمّل.' : 'الصفحة وقفت قبل ما تكمّل.');
+  const box = document.getElementById('bootErr');
+  if (box) {
+    box.hidden = false;
+    box.textContent = (off ? 'المتصفح بيقول مفيش نت على الموبايل. ' : '') +
+      (files ? 'لو النت شغال، دوس تحديث.' : '') + '\n' + real;
+  }
+  const btn = document.getElementById('bootRetry');
+  if (btn) btn.hidden = false;
+}
+function hideBoot() {
+  const b = document.getElementById('boot');
+  if (b) b.hidden = true;
+}
 
-const bridge = createBridge();
+/* ملفات Firebase بتتحمّل بعد ما شاشة التحميل تبان — مفيش شاشة سودا */
+let bridge = null;
+bootStep('بجهّز الصفحة…');
+try {
+  const mod = await import('./bridge.js');
+  bridge = mod.createBridge();
+  bootStep('بسترجع الجلسة…');
+} catch (err) {
+  bootFail(err);
+}
 
 /* ---------------- أدوات صغيرة ---------------- */
 const $ = (id) => document.getElementById(id);
@@ -439,6 +470,7 @@ $('outBtn').addEventListener('click', async () => {
 
 /* ---------------- تشغيل ---------------- */
 function showLogin() {
+  hideBoot();
   $('app').hidden = true;
   $('login').hidden = false;
   $('pass').value = '';
@@ -483,6 +515,7 @@ function onStateErr(err) {
 
 function onUser(user) {
   if (user) {
+    hideBoot();
     $('login').hidden = true;
     $('app').hidden = false;
     $('loginErr').textContent = '';
@@ -494,18 +527,33 @@ function onUser(user) {
   }
 }
 
-try {
-  bridge.onAuth(onUser);
-} catch (e) {
+function authStuck() {
   showLogin();
-  $('loginErr').textContent = 'مش قادر أوصل لـFirebase: ' + (e && e.message ? e.message : e);
+  const off = (navigator.onLine === false);
+  $('loginErr').textContent = off
+    ? 'مفيش نت على الموبايل — الصفحة محتاجة نت أول مرة تجيب فيها الجلسة.'
+    : 'مفيش رد من Firebase — جرّب تحديث الصفحة أو اتأكد من النت.';
+}
+
+if (bridge) {
+  try {
+    bridge.onAuth(onUser);
+    /* لو مفيش رد خلال 20 ثانية بنقول السبب الحقيقي بدل ما نفضل على شاشة التحميل */
+    setTimeout(function () {
+      if ($('boot') && !$('boot').hidden) authStuck();
+    }, 20000);
+  } catch (e) {
+    showLogin();
+    $('loginErr').textContent = 'مش قادر أوصل لـFirebase: ' + (e && e.message ? e.message : e);
+  }
 }
 
 setInterval(tick, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => { });
-  });
+  /* ممكن الموديول يخلص بعد حدث load (لأن فوق فيه await)، فبنسجل على طول لو الصفحة جاهزة */
+  const regSW = () => { navigator.serviceWorker.register('./sw.js').catch(() => { }); };
+  if (document.readyState === 'complete') regSW();
+  else window.addEventListener('load', regSW, { once: true });
 }

@@ -1,8 +1,10 @@
 /* سيرفس وركر بسيط: بيخلي الصفحة تفتح حتى لو النت قطع.
-   لو غيّرت أي ملف من ملفات الصفحة، غيّر رقم النسخة تحت (v1 → v2) عشان الكاش يتجدد. */
-const CACHE = 'zedplay-v4';
+   لو غيّرت أي ملف من ملفات الصفحة، غيّر رقم النسخة تحت (v5 → v6) عشان الكاش يتجدد.
+   كل ملفات الصفحة محلية (بما فيهم Firebase في ./vendor) — مفيش أي طلب خارجي. */
+const CACHE = 'zedplay-v5';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './bridge.js',
+  './vendor/firebase-app.js', './vendor/firebase-auth.js', './vendor/firebase-firestore.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'
 ];
 
@@ -34,17 +36,6 @@ self.addEventListener('fetch', (e) => {
       }).catch(() => hit);
       return hit || net;
     })));
-    return;
-  }
-
-  /* مكتبة Firebase من CDN — روابطها فيها رقم النسخة فمفيش خطر من الكاش */
-  if (url.hostname === 'www.gstatic.com' && url.pathname.indexOf('/firebasejs/') === 0) {
-    e.respondWith(caches.open(CACHE).then((c) => c.match(req).then((hit) =>
-      hit || fetch(req).then((res) => {
-        if (res && res.ok) c.put(req, res.clone());
-        return res;
-      })
-    )));
     return;
   }
 

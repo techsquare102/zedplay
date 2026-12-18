@@ -1,15 +1,12 @@
 /* كل التعامل مع Firebase هنا. app.js مش عارف حاجة عنه.
-   لو حبيت تغيّر النسخة، غيّرها في التلات import اللي تحت. */
+   نسخة الـSDK محلية في ./vendor/ — مفيش أي طلب لـgstatic، فالصفحة بتفتح أسرع وبتشتغل أوفلاين.
+   لو حبيت تغيّر نسخة Firebase، غيّر الملفات التلاتة اللي في vendor. */
 
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-app.js';
+import { initializeApp } from './vendor/firebase-app.js';
 import {
   getAuth, setPersistence, browserLocalPersistence,
   onAuthStateChanged, signInWithEmailAndPassword, signOut as fbSignOut
-} from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-auth.js';
-import {
-  initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager,
-  doc, collection, onSnapshot, addDoc, serverTimestamp
-} from 'https://www.gstatic.com/firebasejs/12.11.0/firebase-firestore.js';
+} from './vendor/firebase-auth.js';
 
 const config = {
   apiKey: 'AIzaSyCvtNZAUPt0afINMTSYnAnTjmcEmX4rC8k',
@@ -30,14 +27,32 @@ export function createBridge() {
   /* الجلسة تفضل محفوظة على الموبايل: الصفحة تفتح على الشاشة الرئيسية على طول */
   const ready = setPersistence(auth, browserLocalPersistence).catch(() => { });
 
-  /* كاش محلي عشان الصفحة تفضل شغالة لو النت قطع */
-  let db;
-  try {
-    db = initializeFirestore(app, {
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-    });
-  } catch (e) {
-    db = getFirestore(app);
+  /* Firestore مش بيتحمّل ولا بيتظبط غير لما نحتاجه — يعني بعد ما الجلسة ترجع.
+     كده أول شاشة (الدخول أو اللوحة) مش مستنية تنزيل 450 كيلو زيادة. */
+  let fsm = null;       // موديول firestore
+  let db = null;
+  let dbPromise = null;
+
+  function ensureDb() {
+    if (db) return Promise.resolve(db);
+    if (!dbPromise) {
+      dbPromise = import('./vendor/firebase-firestore.js').then((m) => {
+        fsm = m;
+        try {
+          /* كاش محلي عشان الصفحة تفضل شغالة وتعرض آخر داتا لو النت قطع */
+          db = m.initializeFirestore(app, {
+            localCache: m.persistentLocalCache({ tabManager: m.persistentMultipleTabManager() })
+          });
+        } catch (e) {
+          db = m.getFirestore(app);
+        }
+        return db;
+      }).catch((e) => {
+        dbPromise = null;
+        throw e;
+      });
+    }
+    return dbPromise;
   }
 
   return {
@@ -47,21 +62,38 @@ export function createBridge() {
 
     signOut: () => fbSignOut(auth),
 
-    /* الحالة: قراءة بس */
-    watchState: (cb, onErr) => onSnapshot(doc(db, STATE_PATH), (snap) => {
-      cb(snap.exists() ? snap.data() : null);
-    }, onErr),
+    /* الحالة: قراءة بس. أول ما تتنادى بنجهّز Firestore (بعد الجلسة) وبعدها نسمع */
+    watchState: (cb, onErr) => {
+      let unsub = null;
+      let dead = false;
+      ensureDb().then((database) => {
+        if (dead) return;
+        unsub = fsm.onSnapshot(fsm.doc(database, STATE_PATH), (snap) => {
+          cb(snap.exists() ? snap.data() : null);
+        }, onErr);
+      }).catch((e) => { if (!dead && onErr) onErr(e); });
+      return () => { dead = true; if (unsub) unsub(); };
+    },
 
     /* الأمر اللي بعتناه: نتابع حالته لحد done / expired */
-    watchCommand: (id, cb) => onSnapshot(doc(db, COMMANDS + '/' + id), (snap) => {
-      if (snap.exists()) cb(snap.data());
-    }),
+    watchCommand: (id, cb, onErr) => {
+      let unsub = null;
+      let dead = false;
+      ensureDb().then((database) => {
+        if (dead) return;
+        unsub = fsm.onSnapshot(fsm.doc(database, COMMANDS + '/' + id), (snap) => {
+          if (snap.exists()) cb(snap.data());
+        }, onErr);
+      }).catch((e) => { if (!dead && onErr) onErr(e); });
+      return () => { dead = true; if (unsub) unsub(); };
+    },
 
     /* كتابة أمر جديد — البرنامج هو اللي بيقراه وينفذه */
     sendCommand: async (cmd) => {
-      const ref = await addDoc(collection(db, COMMANDS), Object.assign({}, cmd, {
+      const database = await ensureDb();
+      const ref = await fsm.addDoc(fsm.collection(database, COMMANDS), Object.assign({}, cmd, {
         status: 'new',
-        createdAt: serverTimestamp()
+        createdAt: fsm.serverTimestamp()
       }));
       return ref.id;
     }
