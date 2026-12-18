@@ -1,6 +1,6 @@
 /* سيرفس وركر بسيط: بيخلي الصفحة تفتح حتى لو النت قطع.
    لو غيّرت أي ملف من ملفات الصفحة، غيّر رقم النسخة تحت (v1 → v2) عشان الكاش يتجدد. */
-const CACHE = 'zedplay-v3';
+const CACHE = 'zedplay-v4';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './bridge.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png', './apple-touch-icon.png'
