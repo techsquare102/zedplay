@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080b12">
+<title>ZedPlay — متابعة المحل</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./apple-touch-icon.png">
+<link rel="icon" href="./icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ZedPlay">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+
+<!-- ===================== الدخول ===================== -->
+<section id="login" class="login" hidden>
+  <div class="brand">
+    <div class="logo">Z</div>
+    <h1>ZedPlay</h1>
+    <p class="muted small">متابعة المحل من الموبايل</p>
+  </div>
+  <form id="loginForm" class="card login-card" autocomplete="on">
+    <label class="lbl" for="email">الإيميل</label>
+    <input id="email" class="inp" type="email" name="email" dir="ltr" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="you@example.com">
+    <label class="lbl" for="pass">الباسورد</label>
+    <input id="pass" class="inp" type="password" name="password" dir="ltr" autocomplete="current-password" placeholder="••••••••">
+    <button id="loginBtn" class="btn primary" type="submit">دخول</button>
+    <div id="loginErr" class="err"></div>
+  </form>
+  <p class="hint muted small">دخول صاحب المحل — بإيميل وباسورد حسابك في Firebase.</p>
+</section>
+
+<!-- ===================== الشاشة الرئيسية ===================== -->
+<section id="app" hidden>
+  <header class="top">
+    <div class="top-r">
+      <div class="shop" id="shop">زد بلاي</div>
+      <div class="meta">
+        <span id="conn" class="chip free">متصل</span>
+        <span id="age" class="age">—</span>
+      </div>
+    </div>
+    <button id="outBtn" class="out" aria-label="خروج" title="خروج"><span aria-hidden="true">⏻</span> خروج</button>
+  </header>
+
+  <div id="banner" class="banner" hidden>البرنامج مش فاتح على شاشة الأجهزة — الأوامر هتستنى لحد ما تفتحها.</div>
+  <div id="nodata" class="banner info" hidden><b>مفيش بيانات لسه</b> — افتح البرنامج في المحل وخلي المزامنة شغالة.</div>
+  <div id="sum" class="sum"></div>
+
+  <div id="devices" class="devices"></div>
+
+  <h2 class="sec">الوردية</h2>
+  <div id="shift"></div>
+
+  <h2 class="sec">النهاردة</h2>
+  <div id="dash" class="dash"></div>
+
+  <h2 class="sec">أصناف قربت تخلص</h2>
+  <div id="stock"></div>
+
+  <button id="expBtn" class="fab" data-act="expense">+ مصروف</button>
+</section>
+
+<!-- ===================== الشيت (اختيار / تأكيد) ===================== -->
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-bg" data-act="close"></div>
+  <div class="sheet-card">
+    <div id="sheetBody"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script type="module" src="./app.js"></script>
+<script>
+/* لو الملفات مش قادرة تحمل (نت واقف أول مرة) نظهر رسالة بدل شاشة فاضية */
+setTimeout(function () {
+  var l = document.getElementById('login'), a = document.getElementById('app');
+  if (l.hidden && a.hidden) {
+    l.hidden = false;
+    document.getElementById('loginErr').textContent = 'الصفحة مش قادرة تحمل — اتأكد من النت وجرب تحديث.';
+  }
+}, 8000);
+</script>
+
+</body>
+</html>
