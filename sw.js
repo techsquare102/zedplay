@@ -1,7 +1,7 @@
 /* سيرفس وركر بسيط: بيخلي الصفحة تفتح حتى لو النت قطع.
-   لو غيّرت أي ملف من ملفات الصفحة، غيّر رقم النسخة تحت (v5 → v6) عشان الكاش يتجدد.
+   لو غيّرت أي ملف من ملفات الصفحة، غيّر رقم النسخة تحت (v7 → v8) عشان الكاش يتجدد.
    كل ملفات الصفحة محلية (بما فيهم Firebase في ./vendor) — مفيش أي طلب خارجي. */
-const CACHE = 'zedplay-v5';
+const CACHE = 'zedplay-v7';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './bridge.js',
   './vendor/firebase-app.js', './vendor/firebase-auth.js', './vendor/firebase-firestore.js',

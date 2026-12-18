@@ -26,16 +26,14 @@ function hideBoot() {
   if (b) b.hidden = true;
 }
 
-/* ملفات Firebase بتتحمّل بعد ما شاشة التحميل تبان — مفيش شاشة سودا */
-let bridge = null;
-bootStep('بجهّز الصفحة…');
-try {
-  const mod = await import('./bridge.js');
-  bridge = mod.createBridge();
-  bootStep('بسترجع الجلسة…');
-} catch (err) {
-  bootFail(err);
+/* الـservice worker بيتسجل الأول خالص: مش مستني Firebase ولا حدث load،
+   عشان الكاش يشتغل من أول زيارة حتى لو ملفات Firebase اتأخرت أو فشلت. */
+if ('serviceWorker' in navigator) {
+  try { navigator.serviceWorker.register('./sw.js').catch(function () { }); } catch (e) { }
 }
+
+/* Firebase بيتحمّل في آخر الملف — أول ما الواجهة تبقى جاهزة تعرض آخر داتا محفوظة فورًا */
+let bridge = null;
 
 /* ---------------- أدوات صغيرة ---------------- */
 const $ = (id) => document.getElementById(id);
@@ -214,6 +212,58 @@ function render() {
   }
 }
 
+/* ---------------- فتح فوري من آخر داتا محفوظة ----------------
+   لو صاحب المحل دخل قبل كده، بنعرض اللوحة من الكاش على طول — من غير أي انتظار للشبكة. */
+const CACHE_KEY = 'zp_state_cache';
+const HAD_KEY = 'zp_had_user';
+
+function hadUser() {
+  try { return localStorage.getItem(HAD_KEY) === '1'; } catch (e) { return false; }
+}
+function cacheSave(s) {
+  try {
+    const plain = JSON.parse(JSON.stringify(s, function (k, v) {
+      if (v && typeof v === 'object' && typeof v.toMillis === 'function') return v.toMillis();
+      if (v && typeof v === 'object' && typeof v.seconds === 'number' && typeof v.nanoseconds === 'number') return v.seconds * 1000;
+      return v;
+    }));
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ s: plain, at: Date.now() }));
+  } catch (e) { }
+}
+function cacheLoad() {
+  try {
+    const o = JSON.parse(localStorage.getItem(CACHE_KEY) || 'null');
+    return (o && o.s) ? o : null;
+  } catch (e) { return null; }
+}
+function applyCache(c) {
+  if (!c) return false;
+  state = c.s;
+  seenAt = tms(c.s.updatedAt) || 0;
+  stateAt = c.at || Date.now();
+  return true;
+}
+function showOfflineBar(txt) {
+  const b = $('offBar');
+  if (!b) return;
+  if (txt) $('offTxt').textContent = txt;
+  b.hidden = false;
+}
+function hideOfflineBar() {
+  const b = $('offBar');
+  if (b) b.hidden = true;
+}
+
+let restoredFromCache = false;
+if (hadUser() && applyCache(cacheLoad())) {
+  render();
+  hideBoot();
+  $('login').hidden = true;
+  $('app').hidden = false;
+  restoredFromCache = true;
+  showOfflineBar('مش متصل — بحاول أوصل تاني');
+}
+
 /* كل ثانية: عدادات + عمر آخر تحديث (من غير ما نعيد رسم كل حاجة) */
 function tick() {
   if (!state) return;
@@ -261,6 +311,7 @@ function toast(msg, kind) {
 /* ---------------- الأوامر ---------------- */
 async function send(key, cmd, kind, deviceId) {
   if (pending.has(key)) return;
+  if (!bridge) { toast('لسه بحمّل — جرّب تاني بعد لحظة.', 'warn'); return; }
   const entry = { id: null, kind: kind, deviceId: deviceId, unsub: null, result: '', until: 0, since: Date.now(), slow: false };
   pending.set(key, entry);
   renderDevices();
@@ -465,15 +516,39 @@ $('loginForm').addEventListener('submit', async (e) => {
 
 $('outBtn').addEventListener('click', async () => {
   if (!confirm('تسجيل الخروج؟')) return;
-  try { await bridge.signOut(); } catch (e) { toast('مش قادر أخرج: ' + e.message, 'bad'); }
+  try {
+    await bridge.signOut();
+    /* الخروج بإيده هو الحالة الوحيدة اللي بتمسح العلامة المحلية */
+    try { localStorage.removeItem(HAD_KEY); localStorage.removeItem(CACHE_KEY); } catch (e) { }
+    restoredFromCache = false;
+  } catch (e) {
+    toast('مش قادر أخرج: ' + e.message, 'bad');
+  }
 });
 
+if ($('reloginBtn')) {
+  $('reloginBtn').addEventListener('click', () => { hideOfflineBar(); showLogin(''); });
+}
+
 /* ---------------- تشغيل ---------------- */
-function showLogin() {
+function showLogin(msg) {
   hideBoot();
+  document.documentElement.dataset.zpAuth = 'none';
   $('app').hidden = true;
   $('login').hidden = false;
   $('pass').value = '';
+  if (msg) $('loginErr').textContent = msg;
+}
+
+/* سبب واضح لو الجلسة مش راجعة، بدل ما نسأل الباسورد في صمت */
+function sessionLostMsg() {
+  let had = false;
+  try { had = localStorage.getItem('zp_had_user') === '1'; } catch (e) { had = false; }
+  const st = (bridge && bridge.storageInfo) ? bridge.storageInfo() : { local: true, ok: true };
+  if (!st.local || !st.ok) {
+    return 'المتصفح ده مش بيحفظ بيانات الدخول، فهتسجل كل مرة. افتح الصفحة من كروم أو من الأيقونة المثبتة.';
+  }
+  return had ? 'الجلسة مش راجعة من المتصفح — سجل دخول تاني.' : '';
 }
 
 function startWatch() {
@@ -499,6 +574,8 @@ function onState(s) {
   if (u && u !== seenAt) { seenAt = u; stateAt = Date.now(); }
   else if (!stateAt) stateAt = Date.now();
   state = s;
+  cacheSave(s);
+  hideOfflineBar();
   resolvePending();
   updateExpBtn();
   render();
@@ -516,44 +593,66 @@ function onStateErr(err) {
 function onUser(user) {
   if (user) {
     hideBoot();
+    document.documentElement.dataset.zpAuth = 'user';
+    try { localStorage.setItem(HAD_KEY, '1'); } catch (e) { }
     $('login').hidden = true;
     $('app').hidden = false;
     $('loginErr').textContent = '';
+    hideOfflineBar();
     render();        // الهيكل يبان فورًا قبل ما أي بيانات توصل
     startWatch();
-  } else {
-    stopWatch();
-    showLogin();
+    return;
   }
+
+  /* مفيش مستخدم: لو دخل قبل كده بنسيب اللوحة بالداتا القديمة ونحاول تاني،
+     مش بنقفل عليه الشاشة بشاشة دخول. */
+  document.documentElement.dataset.zpAuth = 'none';
+  if (unsubState) { unsubState(); unsubState = null; }
+  if (hadUser()) {
+    applyCache(cacheLoad());
+    render();
+    hideBoot();
+    $('login').hidden = true;
+    $('app').hidden = false;
+    showOfflineBar('مش متصل — سجل دخول تاني');
+    return;
+  }
+  stopWatch();
+  showLogin(sessionLostMsg());
 }
 
 function authStuck() {
-  showLogin();
   const off = (navigator.onLine === false);
-  $('loginErr').textContent = off
+  showLogin(off
     ? 'مفيش نت على الموبايل — الصفحة محتاجة نت أول مرة تجيب فيها الجلسة.'
-    : 'مفيش رد من Firebase — جرّب تحديث الصفحة أو اتأكد من النت.';
+    : 'مفيش رد من Firebase — جرّب تحديث الصفحة أو اتأكد من النت.');
+}
+
+document.documentElement.dataset.zpAuth = 'pending';
+
+/* هنا بس بنحمّل Firebase: الواجهة كانت اترسمت خلاص من الكاش لو فيه */
+try {
+  const mod = await import('./bridge.js');
+  bridge = mod.createBridge();
+  if ($('boot') && !$('boot').hidden) bootStep('بسترجع الجلسة…');
+} catch (err) {
+  if (restoredFromCache) showOfflineBar('مش قادر أحمّل Firebase — اللي معروض داتا قديمة.');
+  else bootFail(err);
 }
 
 if (bridge) {
   try {
     bridge.onAuth(onUser);
-    /* لو مفيش رد خلال 20 ثانية بنقول السبب الحقيقي بدل ما نفضل على شاشة التحميل */
+    /* مهلة قصوى للحالة الأولى بس (مفيش علامة محلية): لو مفيش رد خالص بنقول السبب */
     setTimeout(function () {
-      if ($('boot') && !$('boot').hidden) authStuck();
+      if (document.documentElement.dataset.zpAuth === 'pending' && !hadUser()) authStuck();
     }, 20000);
   } catch (e) {
-    showLogin();
-    $('loginErr').textContent = 'مش قادر أوصل لـFirebase: ' + (e && e.message ? e.message : e);
+    if (restoredFromCache) showOfflineBar('مش قادر أوصل لـFirebase — اللي معروض داتا قديمة.');
+    else showLogin('مش قادر أوصل لـFirebase: ' + (e && e.message ? e.message : e));
   }
 }
 
 setInterval(tick, 1000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 
-if ('serviceWorker' in navigator) {
-  /* ممكن الموديول يخلص بعد حدث load (لأن فوق فيه await)، فبنسجل على طول لو الصفحة جاهزة */
-  const regSW = () => { navigator.serviceWorker.register('./sw.js').catch(() => { }); };
-  if (document.readyState === 'complete') regSW();
-  else window.addEventListener('load', regSW, { once: true });
-}

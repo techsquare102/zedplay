@@ -24,8 +24,23 @@ export function createBridge() {
   const app = initializeApp(config);
   const auth = getAuth(app);
 
-  /* الجلسة تفضل محفوظة على الموبايل: الصفحة تفتح على الشاشة الرئيسية على طول */
-  const ready = setPersistence(auth, browserLocalPersistence).catch(() => { });
+  /* الجلسة تفضل محفوظة على الموبايل: الصفحة تفتح على الشاشة الرئيسية على طول.
+     بنسجّل نتيجة الحفظ بدل ما ناكل الخطأ في صمت — لو المتصفح مش بيحفظ، الواجهة بتقول السبب. */
+  const storage = { local: true, ok: true, err: null };
+  try {
+    localStorage.setItem('zp_probe', '1');
+    localStorage.removeItem('zp_probe');
+  } catch (e) {
+    storage.local = false;
+    storage.err = (e && e.message) || String(e);
+  }
+  const ready = setPersistence(auth, browserLocalPersistence).then(function () {
+    storage.ok = true;
+  }).catch(function (e) {
+    storage.ok = false;
+    storage.err = (e && e.message) || String(e);
+    if (window.console) console.warn('ZedPlay: مش قادر يحفظ الجلسة', e);
+  });
 
   /* Firestore مش بيتحمّل ولا بيتظبط غير لما نحتاجه — يعني بعد ما الجلسة ترجع.
      كده أول شاشة (الدخول أو اللوحة) مش مستنية تنزيل 450 كيلو زيادة. */
@@ -56,6 +71,8 @@ export function createBridge() {
   }
 
   return {
+    storageInfo: () => storage,
+
     onAuth: (cb) => onAuthStateChanged(auth, cb),
 
     signIn: async (email, pass) => { await ready; return signInWithEmailAndPassword(auth, email, pass); },

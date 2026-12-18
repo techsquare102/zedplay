@@ -13,6 +13,10 @@
 <meta name="apple-mobile-web-app-title" content="ZedPlay">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="stylesheet" href="./styles.css">
+<!-- بنبدأ نجيب ملفات Firebase بدري وبالتوازي، بدل ما نستنى بعضها بالدور -->
+<link rel="modulepreload" href="./bridge.js">
+<link rel="modulepreload" href="./vendor/firebase-app.js">
+<link rel="modulepreload" href="./vendor/firebase-auth.js">
 </head>
 <body>
 
@@ -58,6 +62,11 @@
     </div>
     <button id="outBtn" class="out" aria-label="خروج" title="خروج"><span aria-hidden="true">⏻</span> خروج</button>
   </header>
+
+  <div id="offBar" class="banner warnbar" hidden>
+    <span id="offTxt">مش متصل — بحاول أوصل تاني</span>
+    <button id="reloginBtn" class="btn sm" type="button">دخول تاني</button>
+  </div>
 
   <div id="banner" class="banner" hidden>البرنامج مش فاتح على شاشة الأجهزة — الأوامر هتستنى لحد ما تفتحها.</div>
   <div id="nodata" class="banner info" hidden><b>مفيش بيانات لسه</b> — افتح البرنامج في المحل وخلي المزامنة شغالة.</div>

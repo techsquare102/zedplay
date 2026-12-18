@@ -450,3 +450,21 @@ body.nodata .box.exp b { color: rgba(134, 149, 171, .55); text-shadow: none; }
 
 #bootErr { white-space: pre-line; word-break: break-word; font-size: 12px; line-height: 1.6; }
 #bootRetry { margin: 10px auto 0; display: block; }
+
+/* شريط «مش متصل» في اللوحة */
+.warnbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 600;
+}
+.warnbar #offTxt { flex: 1 1 auto; min-width: 0; line-height: 1.35; }
+.warnbar .btn.sm {
+  width: auto;
+  margin: 0;
+  flex: 0 0 auto;
+  padding: 8px 14px;
+  font-size: 13px;
+  white-space: nowrap;
+}
