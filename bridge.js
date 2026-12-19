@@ -41,7 +41,9 @@ async function loadSet(where, needFs) {
 
 function ensureMods(needFs) {
   if (mods && (!needFs || mods.fs)) return Promise.resolve(mods);
-  if (!modsPromise) {
+  /* لو محتاجين Firestore ومش متحمّل: لازم نبدأ تحميل جديد،
+     لأن modsPromise القديم خلص بنسخة من غير fs (ده اللي كان بيكسر القراءة). */
+  if (!modsPromise || needFs) {
     modsPromise = (async () => {
       let set;
       try {
@@ -96,6 +98,7 @@ export function createBridge() {
     if (!dbPromise) {
       dbPromise = (async () => {
         const m = await ensureMods(true);
+        if (!m || !m.fs) throw new Error('موديول Firestore مش متحمّل');
         try {
           db = m.fs.initializeFirestore(app, {
             localCache: m.fs.persistentLocalCache({ tabManager: m.fs.persistentMultipleTabManager() }),
