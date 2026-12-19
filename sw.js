@@ -1,7 +1,7 @@
 /* سيرفس وركر: الصفحة بتفتح من الكاش فورًا، وكل الملفات بتتخزن مع بعض أو ولا حاجة.
    لو تحميل أي ملف فشل، الـSW الجديد مايتفعّلش والقديم يفضل شغال — مفيش كاش ناقص.
    لو غيّرت أي ملف من ملفات الصفحة، غيّر رقم النسخة تحت (v8 → v9). */
-const CACHE = 'zedplay-v9';
+const CACHE = 'zedplay-v10';
 const SHELL = [
   './', './index.html', './styles.css', './app.js', './bridge.js',
   './vendor/firebase-app.js', './vendor/firebase-auth.js', './vendor/firebase-firestore.js',
